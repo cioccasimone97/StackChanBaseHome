@@ -5,6 +5,9 @@
 constexpr unsigned long WIFI_TIMEOUT_MS = 15000;
 constexpr unsigned long REFRESH_INTERVAL_MS = 60000;
 constexpr unsigned long EIGHT_BALL_INTERVAL_MS = 1500;
+constexpr unsigned long FOLLOW_DETECT_MS = 140;
+constexpr unsigned long FOLLOW_TIMEOUT_MS = 2000;
+constexpr int FOLLOW_MAX_STEP = 50;  // Decimi di grado
 constexpr int POKEMON_MAX_ID = 1025;
 constexpr size_t POKEMON_MAX_PNG_BYTES = 16384;
 constexpr size_t MYMEMORY_MAX_BYTES = 500;

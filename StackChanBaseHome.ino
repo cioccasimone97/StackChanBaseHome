@@ -4,7 +4,8 @@
 #include "Screen.h"
 
 Screen* const screens[] = {&weatherScreen, &newsScreen, &footballScreen, &ipScreen,
-                           &eightBallScreen, &chuckNorrisScreen, &pokemonScreen};
+                           &eightBallScreen, &chuckNorrisScreen, &pokemonScreen,
+                           &followMeScreen};
 constexpr size_t SCREEN_COUNT = sizeof(screens) / sizeof(screens[0]);
 size_t activeIndex = 0;
 
@@ -20,6 +21,7 @@ void setup() {
 void loop() {
   M5StackChan.update();
   if (M5StackChan.TouchSensor.wasClicked()) {
+    if (screens[activeIndex]->leave) screens[activeIndex]->leave();
     activeIndex = (activeIndex + 1) % SCREEN_COUNT;
     screens[activeIndex]->draw();
   }
