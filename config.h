@@ -5,6 +5,8 @@
 constexpr unsigned long WIFI_TIMEOUT_MS = 15000;
 constexpr unsigned long REFRESH_INTERVAL_MS = 60000;
 constexpr unsigned long EIGHT_BALL_INTERVAL_MS = 1500;
+constexpr int POKEMON_MAX_ID = 1025;
+constexpr size_t POKEMON_MAX_PNG_BYTES = 16384;
 constexpr size_t MYMEMORY_MAX_BYTES = 500;
 constexpr unsigned long BATTERY_INTERVAL_MS = 5000;
 constexpr int LED_COUNT = 12;

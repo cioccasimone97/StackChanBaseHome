@@ -4,7 +4,7 @@
 #include "Screen.h"
 
 Screen* const screens[] = {&weatherScreen, &newsScreen, &footballScreen, &ipScreen,
-                           &eightBallScreen, &chuckNorrisScreen};
+                           &eightBallScreen, &chuckNorrisScreen, &pokemonScreen};
 constexpr size_t SCREEN_COUNT = sizeof(screens) / sizeof(screens[0]);
 size_t activeIndex = 0;
 

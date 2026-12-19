@@ -1,6 +1,8 @@
 # StackChanBaseHome
 
-Dashboard per Stack-chan con CoreS3. Il sensore capacitivo esterno passa da meteo a notizie ANSA, partite di oggi, indirizzi IP, Sfera magica e battute di Chuck Norris. Nelle notizie e nelle partite, tocca la metà destra del display per avanzare o quella sinistra per tornare indietro. Il pulsante di accensione attiva e disattiva i LED.
+Dashboard per Stack-chan con CoreS3. Il sensore capacitivo esterno passa da meteo a notizie ANSA, partite di oggi, indirizzi IP, Sfera magica, battute di Chuck Norris e Pokédex. Nelle notizie e nelle partite, tocca la metà destra del display per avanzare o quella sinistra per tornare indietro. Il pulsante di accensione attiva e disattiva i LED.
+
+Il **Pokédex** mostra al primo accesso un Pokémon casuale tra i numeri nazionali 0001 e 1025. Tocca un punto qualsiasi del display per estrarne uno diverso dal precedente. Il nome italiano arriva da [PokéAPI](https://pokeapi.co/) e l'immagine dal [repository degli sprite](https://github.com/PokeAPI/sprites). Il caricamento richiede il WiFi e può durare alcuni secondi. Dopo un errore, tocca per riprovare. Tornando alla schermata ritrovi l'ultimo risultato senza aggiornamenti automatici.
 
 La schermata **Chuck Norris** scarica una battuta casuale da [chucknorris.io](https://api.chucknorris.io/) al primo accesso e poi ogni minuto mentre è attiva. Invia il testo inglese a MyMemory per tradurlo in italiano. Tocca un punto qualsiasi del display per richiedere subito una nuova battuta, anche dopo un errore. Il minuto riparte da ogni tentativo. Se la battuta occupa più pagine, tieni premuto a destra per avanzare o a sinistra per tornare indietro. In caso di errore, la schermata mostra un avviso fino al prossimo aggiornamento.
 
@@ -30,9 +32,9 @@ arduino-cli compile --fqbn m5stack:esp32:m5stack_cores3 .
 
 ## Struttura
 
-- `StackChanBaseHome.ino` inizializza il dispositivo e gestisce gli input. Solo la schermata attiva scarica i dati. Salvo la Sfera magica, il caricamento avviene al primo accesso e poi ogni minuto. Anche dopo un errore il nuovo tentativo automatico rispetta questo intervallo.
+- `StackChanBaseHome.ino` inizializza il dispositivo e gestisce gli input. Solo la schermata attiva scarica i dati. Salvo la Sfera magica e il Pokédex, il caricamento avviene al primo accesso e poi ogni minuto. Anche dopo un errore il nuovo tentativo automatico rispetta questo intervallo.
 - `Screen.h` e `Screen.cpp` definiscono le operazioni comuni e il formato dell'ora dell'ultimo aggiornamento riuscito.
-- `WeatherScreen.cpp`, `NewsScreen.cpp`, `FootballScreen.cpp`, `IpScreen.cpp`, `EightBallScreen.cpp` e `ChuckNorrisScreen.cpp` contengono i dati privati, il caricamento e il disegno di ciascuna schermata.
+- `WeatherScreen.cpp`, `NewsScreen.cpp`, `FootballScreen.cpp`, `IpScreen.cpp`, `EightBallScreen.cpp`, `ChuckNorrisScreen.cpp` e `PokemonScreen.cpp` contengono i dati privati, il caricamento e il disegno di ciascuna schermata.
 - `AppNetwork` gestisce Wi-Fi, orologio e configurazione HTTP. `Display` gestisce elementi grafici condivisi, batteria e LED.
 - `config.h` raccoglie intervalli e limiti di memoria e visualizzazione.
 
@@ -62,6 +64,6 @@ La richiesta è sincrona e può richiedere alcuni secondi. Evita di chiamarla a 
 ## Verifica su dispositivo
 
 1. Avvia con Wi-Fi attivo e verifica che appaiano meteo e ora locale.
-2. Visita le sei schermate e verifica il ritorno al meteo. Verifica che la battuta sia in italiano e si aggiorni dopo un minuto. Tocca per richiedere subito una nuova battuta e tieni premuto per sfogliare le battute lunghe. Sfoglia notizie e partite in entrambe le direzioni oltre la prima e l'ultima pagina.
+2. Visita le sette schermate e verifica il ritorno al meteo. Nel Pokédex tocca entrambe le metà del display e controlla che immagine, nome e numero cambino insieme. Verifica che la battuta sia in italiano e si aggiorni dopo un minuto. Tocca per richiedere subito una nuova battuta e tieni premuto per sfogliare le battute lunghe. Sfoglia notizie e partite in entrambe le direzioni oltre la prima e l'ultima pagina.
 3. Controlla che il pulsante disattivi i LED anche durante il cambio di schermata e che la batteria venga ridisegnata.
 4. Avvia senza Wi-Fi e controlla che, scaduto il timeout, il dispositivo accetti ancora i tocchi.
