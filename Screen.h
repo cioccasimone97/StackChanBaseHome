@@ -15,6 +15,7 @@ extern Screen newsScreen;
 extern Screen footballScreen;
 extern Screen ipScreen;
 extern Screen eightBallScreen;
+extern Screen chuckNorrisScreen;
 
 struct UpdateTime {
   char value[20] = {};
