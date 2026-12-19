@@ -4,6 +4,7 @@
 
 constexpr unsigned long WIFI_TIMEOUT_MS = 15000;
 constexpr unsigned long REFRESH_INTERVAL_MS = 60000;
+constexpr unsigned long EIGHT_BALL_INTERVAL_MS = 1500;
 constexpr unsigned long BATTERY_INTERVAL_MS = 5000;
 constexpr int LED_COUNT = 12;
 constexpr int LED_BRIGHTNESS = 50;

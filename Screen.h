@@ -6,6 +6,7 @@ struct Screen {
   void (*fetch)();
   void (*draw)();
   void (*navigate)(bool forward);
+  bool (*tick)(bool tapped) = nullptr;  // Se presente, decide quando richiedere i dati.
   unsigned long lastAttemptMs = 0;
 };
 
@@ -13,6 +14,7 @@ extern Screen weatherScreen;
 extern Screen newsScreen;
 extern Screen footballScreen;
 extern Screen ipScreen;
+extern Screen eightBallScreen;
 
 struct UpdateTime {
   char value[20] = {};

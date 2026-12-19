@@ -1,6 +1,8 @@
 # StackChanBaseHome
 
-Dashboard per Stack-chan con CoreS3. Il sensore capacitivo esterno passa da meteo a notizie ANSA, partite di oggi e indirizzi IP. Nelle notizie e nelle partite, tocca la metà destra del display per avanzare o quella sinistra per tornare indietro. Il pulsante di accensione attiva e disattiva i LED.
+Dashboard per Stack-chan con CoreS3. Il sensore capacitivo esterno passa da meteo a notizie ANSA, partite di oggi, indirizzi IP e Sfera magica. Nelle notizie e nelle partite, tocca la metà destra del display per avanzare o quella sinistra per tornare indietro. Il pulsante di accensione attiva e disattiva i LED.
+
+Nella **Sfera magica**, pensa a una domanda a cui si possa rispondere con un sì o un no e tocca un punto qualsiasi del display. La sfera si agita per 1,5 secondi, poi lo StackChan richiede una risposta casuale a [Eight Ball](https://www.eightballapi.com/playground) e la traduce in italiano. La domanda resta privata. Dopo la risposta o un errore, tocca una volta per tornare a «Pensa a una domanda». Tocca di nuovo per avviare la prossima estrazione. I tocchi durante l'animazione vengono ignorati.
 
 ## Configurazione
 
@@ -26,9 +28,9 @@ arduino-cli compile --fqbn m5stack:esp32:m5stack_cores3 .
 
 ## Struttura
 
-- `StackChanBaseHome.ino` inizializza il dispositivo e gestisce gli input. Solo la schermata attiva scarica i dati, al primo accesso e poi ogni minuto. Anche dopo un errore il nuovo tentativo rispetta questo intervallo.
+- `StackChanBaseHome.ino` inizializza il dispositivo e gestisce gli input. Solo la schermata attiva scarica i dati. Salvo la Sfera magica, il caricamento avviene al primo accesso e poi ogni minuto. Anche dopo un errore il nuovo tentativo rispetta questo intervallo.
 - `Screen.h` e `Screen.cpp` definiscono le operazioni comuni e il formato dell'ora dell'ultimo aggiornamento riuscito.
-- `WeatherScreen.cpp`, `NewsScreen.cpp`, `FootballScreen.cpp` e `IpScreen.cpp` contengono i dati privati, il caricamento e il disegno di ciascuna schermata.
+- `WeatherScreen.cpp`, `NewsScreen.cpp`, `FootballScreen.cpp`, `IpScreen.cpp` e `EightBallScreen.cpp` contengono i dati privati, il caricamento e il disegno di ciascuna schermata.
 - `AppNetwork` gestisce Wi-Fi, orologio e configurazione HTTP. `Display` gestisce elementi grafici condivisi, batteria e LED.
 - `config.h` raccoglie intervalli e limiti di memoria e visualizzazione.
 
@@ -37,6 +39,6 @@ Per aggiungere una schermata, definisci un oggetto `Screen` nel suo modulo, dich
 ## Verifica su dispositivo
 
 1. Avvia con Wi-Fi attivo e verifica che appaiano meteo e ora locale.
-2. Visita le quattro schermate e verifica il ritorno al meteo. Sfoglia notizie e partite in entrambe le direzioni oltre la prima e l'ultima pagina.
+2. Visita le cinque schermate e verifica il ritorno al meteo. Sfoglia notizie e partite in entrambe le direzioni oltre la prima e l'ultima pagina.
 3. Controlla che il pulsante disattivi i LED anche durante il cambio di schermata e che la batteria venga ridisegnata.
 4. Avvia senza Wi-Fi e controlla che, scaduto il timeout, il dispositivo accetti ancora i tocchi.
