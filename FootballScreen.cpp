@@ -1,55 +1,128 @@
+#include "Screen.h"
+#include "Display.h"
+#include "AppNetwork.h"
+#include "config.h"
+#include <ArduinoJson.h>
+#include <algorithm>
+#include <WiFiClientSecure.h>
+
+namespace {
+UpdateTime updatedAt;
+constexpr uint16_t FOOTBALL_COLOR = 0x03E0;
+int matchCount = 0;
+int totalFootballPages = 0;
+int currentFootballPage = 0;
+
+struct Match {
+  String competition;
+  String homeTeam;
+  String awayTeam;
+  int homeScore;
+  int awayScore;
+  String status;
+  String matchTime;
+  String fullUtcDate;
+};
+Match matches[MAX_MATCHES];
+struct DisplayRow {
+  bool isHeader;
+  uint8_t matchIndex;  // Anche le intestazioni fanno riferimento alla partita.
+};
+struct Page {
+  DisplayRow rows[MAX_ROWS_PER_PAGE];
+  int rowCount = 0;
+};
+Page footballPages[MAX_PAGES];
+String statusMessage = "Caricamento...";
+
 void buildFootballPages() {
   totalFootballPages = 0;
   if (matchCount == 0) return;
 
-  int pageIdx = 0;
-  footballPages[pageIdx].rowCount = 0;
+  int pageIndex = 0;
+  footballPages[pageIndex].rowCount = 0;
 
   for (int i = 0; i < matchCount; i++) {
     bool needsHeader = i == 0 || matches[i].competition != matches[i - 1].competition;
     int rowsNeeded = needsHeader ? 2 : 1;  // Serve 1 riga per header + 1 riga per partita, oppure solo 1 riga partita
 
     // Se non c'è spazio sufficiente in questa pagina, passa alla successiva
-    if (footballPages[pageIdx].rowCount + rowsNeeded > MAX_ROWS_PER_PAGE) {
-      if (pageIdx + 1 >= MAX_PAGES) break;
-      pageIdx++;
+    if (footballPages[pageIndex].rowCount + rowsNeeded > MAX_ROWS_PER_PAGE) {
+      if (pageIndex + 1 >= MAX_PAGES) break;
+      pageIndex++;
       needsHeader = true;
-      footballPages[pageIdx].rowCount = 0;
+      footballPages[pageIndex].rowCount = 0;
     }
 
-    // Aggiungi Header se necessario
-    if (needsHeader) {
-      Page& page = footballPages[pageIdx];
-      page.rows[page.rowCount++] = {true, static_cast<uint8_t>(i)};
-    }
-
-    // Aggiungi Partita
-    int r = footballPages[pageIdx].rowCount;
-    footballPages[pageIdx].rows[r].isHeader = false;
-    footballPages[pageIdx].rows[r].matchIndex = i;
-    footballPages[pageIdx].rowCount++;
+    Page& page = footballPages[pageIndex];
+    const auto index = static_cast<uint8_t>(i);
+    if (needsHeader) page.rows[page.rowCount++] = {true, index};
+    page.rows[page.rowCount++] = {false, index};
   }
 
-  totalFootballPages = pageIdx + 1;
+  totalFootballPages = pageIndex + 1;
   currentFootballPage = 0;
 }
 
-void fetchFootballData(int nTry) {
+void loadMatches(JsonArray matchesArray) {
+  matchCount = 0;
+
+  for (JsonObject match : matchesArray) {
+    if (matchCount >= MAX_MATCHES) break;
+
+    matches[matchCount].competition = match["competition"]["name"] | "Altre";
+
+    String home = match["homeTeam"]["shortName"] | match["homeTeam"]["name"].as<const char*>();
+    String away = match["awayTeam"]["shortName"] | match["awayTeam"]["name"].as<const char*>();
+
+    if (home.length() > 11) home = home.substring(0, 10) + ".";
+    if (away.length() > 11) away = away.substring(0, 10) + ".";
+
+    matches[matchCount].homeTeam = home;
+    matches[matchCount].awayTeam = away;
+
+    matches[matchCount].homeScore = match["score"]["fullTime"]["home"].isNull() ? -1 : match["score"]["fullTime"]["home"].as<int>();
+    matches[matchCount].awayScore = match["score"]["fullTime"]["away"].isNull() ? -1 : match["score"]["fullTime"]["away"].as<int>();
+
+    matches[matchCount].status = match["status"] | "TIMED";
+
+    // Data/ora ISO per ordinamento (es: "2026-09-21T20:45:00Z")
+    String utcDate = match["utcDate"] | "";
+    matches[matchCount].fullUtcDate = utcDate;
+
+    if (utcDate.length() >= 16) {
+      matches[matchCount].matchTime = utcDate.substring(11, 16);  // "HH:MM"
+    } else {
+      matches[matchCount].matchTime = "--:--";
+    }
+
+    matchCount++;
+  }
+
+  // Ordinamento DECRESCENTE per data/ora di inizio
+  if (matchCount > 1) {
+    std::sort(matches, matches + matchCount, [](const Match& a, const Match& b) {
+      return a.fullUtcDate > b.fullUtcDate;
+    });
+  }
+
+  // Costruisce le pagine bilanciando righe header e righe partite
+  buildFootballPages();
+}
+
+void fetch() {
   if (WiFi.status() != WL_CONNECTED) {
-    footballStatusMsg = "WiFi disconnesso";
-    lastFootballCheck = millis();
+    statusMessage = "WiFi disconnesso";
     return;
   }
 
   // Evita un reset per esaurimento heap se altri stati hanno già usato molta RAM.
   if (ESP.getFreeHeap() < MIN_FREE_HEAP_FOR_FOOTBALL) {
-    footballStatusMsg = "Memoria insufficiente";
+    statusMessage = "Memoria insufficiente";
     Serial.printf("Football skipped, heap libero: %u\n", ESP.getFreeHeap());
-    lastFootballCheck = millis();
     return;
   }
 
-  (void)nTry;
   logHeap("calcio prima");
 
   WiFiClientSecure client;
@@ -59,8 +132,7 @@ void fetchFootballData(int nTry) {
   String requestUrl = "https://api.football-data.org/v4/matches";
   struct tm timeinfo;
   if (!getLocalTime(&timeinfo, 0)) {
-    footballStatusMsg = "Ora non sincronizzata";
-    lastFootballCheck = millis();
+    statusMessage = "Ora non sincronizzata";
     return;
   }
   char dateBuffer[11];
@@ -69,19 +141,17 @@ void fetchFootballData(int nTry) {
   requestUrl += "?dateFrom=" + String(dateBuffer) + "&dateTo=" + String(dateBuffer);
 
   if (http.begin(client, requestUrl)) {
-    http.setConnectTimeout(5000);
-    http.setTimeout(10000);  // 10 secondi timeout
-    // Evita i chunk HTTP nello stream passato direttamente ad ArduinoJson.
-    http.useHTTP10(true);
+    configureHttp(http, 10000);
     http.addHeader("User-Agent", "ESP32-M5Stack/1.0");
-    http.addHeader("X-Auth-Token", FOOTBALL_API_KEY);
+    const char* apiKey = SECRET_FOOTBALL_API_KEY;
+    http.addHeader("X-Auth-Token", apiKey);
 
-    int httpResponseCode = http.GET();
+    int responseCode = http.GET();
 
-    if (httpResponseCode == 200) {
+    if (responseCode == HTTP_CODE_OK) {
       // Il payload completo contiene molti campi inutilizzati e può esaurire l'heap.
       // Il filtro [0] si applica a tutti gli elementi dell'array matches.
-      footballFilter.clear();
+      JsonDocument footballFilter;
       footballFilter["matches"][0]["competition"]["name"] = true;
       footballFilter["matches"][0]["homeTeam"]["shortName"] = true;
       footballFilter["matches"][0]["homeTeam"]["name"] = true;
@@ -92,92 +162,44 @@ void fetchFootballData(int nTry) {
       footballFilter["matches"][0]["status"] = true;
       footballFilter["matches"][0]["utcDate"] = true;
 
-      doc.clear();
+      JsonDocument doc;
       DeserializationError error = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(footballFilter));
 
       if (!error) {
-        matchCount = 0;
-        JsonArray matchesArray = doc["matches"].as<JsonArray>();
+        loadMatches(doc["matches"].as<JsonArray>());
+        statusMessage = "Partite aggiornate";
 
-        for (JsonObject match : matchesArray) {
-          if (matchCount >= MAX_MATCHES) break;
-
-          matches[matchCount].competition = match["competition"]["name"] | "Altre";
-
-          String home = match["homeTeam"]["shortName"] | match["homeTeam"]["name"].as<const char*>();
-          String away = match["awayTeam"]["shortName"] | match["awayTeam"]["name"].as<const char*>();
-
-          if (home.length() > 11) home = home.substring(0, 10) + ".";
-          if (away.length() > 11) away = away.substring(0, 10) + ".";
-
-          matches[matchCount].homeTeam = home;
-          matches[matchCount].awayTeam = away;
-
-          matches[matchCount].homeScore = match["score"]["fullTime"]["home"].isNull() ? -1 : match["score"]["fullTime"]["home"].as<int>();
-          matches[matchCount].awayScore = match["score"]["fullTime"]["away"].isNull() ? -1 : match["score"]["fullTime"]["away"].as<int>();
-
-          matches[matchCount].status = match["status"] | "TIMED";
-
-          // Data/ora ISO per ordinamento (es: "2026-09-21T20:45:00Z")
-          String utcDate = match["utcDate"] | "";
-          matches[matchCount].fullUtcDate = utcDate;
-
-          if (utcDate.length() >= 16) {
-            matches[matchCount].matchTime = utcDate.substring(11, 16);  // "HH:MM"
-          } else {
-            matches[matchCount].matchTime = "--:--";
-          }
-
-          matchCount++;
-        }
-
-        // Ordinamento DECRESCENTE per data/ora di inizio
-        if (matchCount > 1) {
-          std::sort(matches, matches + matchCount, [](const MatchItem& a, const MatchItem& b) {
-            return a.fullUtcDate > b.fullUtcDate;
-          });
-        }
-
-        // Costruisce le pagine bilanciando righe header e righe partite
-        buildFootballPages();
-
-        footballStatusMsg = "Partite aggiornate";
-
-        recordUpdate(STATE_FOOTBALL_SCORES);
+        updatedAt.record();
       } else {
-        footballStatusMsg = "Errore JSON";
+        statusMessage = "Errore JSON";
         Serial.printf("Football JSON error: %s, heap libero: %u\n", error.c_str(), ESP.getFreeHeap());
       }
 
     } else {
-      footballStatusMsg = "Errore HTTP " + String(httpResponseCode);
-      Serial.printf("Football HTTP error: %d\n", httpResponseCode);
+      statusMessage = "Errore HTTP " + String(responseCode);
+      Serial.printf("Football HTTP error: %d\n", responseCode);
     }
-    doc.clear();
-    footballFilter.clear();
     http.end();
   } else {
-    footballStatusMsg = "Errore Connessione";
+    statusMessage = "Errore Connessione";
   }
 
-  lastFootballCheck = millis();
   logHeap("calcio dopo");
 }
 
-
-void updateDisplayMatches() {
+void draw() {
   auto& display = M5StackChan.Display();
   display.fillScreen(TFT_BLACK);
 
-  drawTitleBar(TFT_DARKGREEN, "PARTITE DI OGGI");
-  ledColor = TFT_DARKGREEN;
+  drawTitleBar(FOOTBALL_COLOR, "PARTITE DI OGGI");
+  ledColor = FOOTBALL_COLOR;
 
   if (matchCount == 0 || totalFootballPages == 0) {
     display.setTextSize(2);
     display.setTextColor(TFT_YELLOW);
     display.setTextDatum(textdatum_t::middle_center);
-    display.drawString(footballStatusMsg, centerX, 120);
-    drawFooterBar("Ultimo agg: " + lastUpdate(STATE_FOOTBALL_SCORES));
+    display.drawString(statusMessage, centerX, 120);
+    drawFooterBar("Ultimo agg: " + updatedAt.text());
     return;
   }
 
@@ -186,7 +208,7 @@ void updateDisplayMatches() {
     currentFootballPage = 0;
   }
 
-  int startY = hTitleBar;
+  int startY = TITLE_HEIGHT;
   int rowHeight = 20;
   int currentY = startY;
 
@@ -198,7 +220,7 @@ void updateDisplayMatches() {
 
     if (row.isHeader) {
       // Intestazione Competizione
-      display.fillRect(0, currentY, w, rowHeight, 0x39C4);  // Sfondo intestazione
+      display.fillRect(0, currentY, screenWidth, rowHeight, 0x39C4);  // Sfondo intestazione
       display.setTextSize(1);
       display.setTextColor(TFT_YELLOW);
       display.setTextDatum(textdatum_t::middle_center);
@@ -206,7 +228,7 @@ void updateDisplayMatches() {
     } else {
       // Riga Partita (sfondo alternato)
       if (r % 2 == 0) {
-        display.fillRect(0, currentY, w, rowHeight, 0x1082);
+        display.fillRect(0, currentY, screenWidth, rowHeight, 0x1082);
       }
 
       display.setTextSize(1);
@@ -214,7 +236,7 @@ void updateDisplayMatches() {
       // Casa
       display.setTextColor(TFT_WHITE);
       display.setTextDatum(textdatum_t::middle_left);
-      const MatchItem& match = matches[row.matchIndex];
+      const Match& match = matches[row.matchIndex];
       display.drawString(match.homeTeam, 10, currentY + (rowHeight / 2));
 
       // Risultato / Ora
@@ -239,11 +261,20 @@ void updateDisplayMatches() {
       // Ospite
       display.setTextColor(TFT_WHITE);
       display.setTextDatum(textdatum_t::middle_right);
-      display.drawString(match.awayTeam, w - 10, currentY + (rowHeight / 2));
+      display.drawString(match.awayTeam, screenWidth - 10, currentY + (rowHeight / 2));
     }
 
     currentY += rowHeight;
   }
 
-  drawFooterBar("Pag " + String(currentFootballPage + 1) + "/" + String(totalFootballPages) + " - " + lastUpdate(STATE_FOOTBALL_SCORES));
+  drawFooterBar("Pag " + String(currentFootballPage + 1) + "/" + String(totalFootballPages) + " - " + updatedAt.text());
 }
+
+void navigate(bool forward) {
+  if (totalFootballPages <= 1) return;
+  currentFootballPage = nextIndex(currentFootballPage, totalFootballPages, forward);
+  draw();
+}
+}  // namespace
+
+Screen footballScreen = {fetch, draw, navigate};

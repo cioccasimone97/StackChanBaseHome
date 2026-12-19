@@ -1,48 +1,44 @@
-void fetchPublicIP() {
+#include "Screen.h"
+#include "Display.h"
+#include "AppNetwork.h"
+#include "config.h"
+#include <ArduinoJson.h>
+
+namespace {
+UpdateTime updatedAt;
+String localAddress, publicAddress;
+
+void fetch() {
   if (WiFi.status() != WL_CONNECTED) {
-    currentPublicIP = "WiFi disconnesso.";
-    currentLocalIP = "N/D";
-    lastIPCheck = millis();
+    publicAddress = "WiFi disconnesso.";
+    localAddress = "N/D";
     return;
   }
-  currentLocalIP = WiFi.localIP().toString();
+  localAddress = WiFi.localIP().toString();
 
   WiFiClient client;
   HTTPClient request;
-  request.setConnectTimeout(5000);
-  request.setTimeout(5000);
-  request.useHTTP10(true);
+  configureHttp(request, 5000);
   if (request.begin(client, "http://api.ipify.org/?format=json") && request.GET() == HTTP_CODE_OK) {
+    JsonDocument doc;
     DeserializationError error = deserializeJson(doc, request.getStream());
     if (!error && doc["ip"].is<const char*>()) {
-      currentPublicIP = doc["ip"].as<String>();
-      recordUpdate(STATE_IP);
+      publicAddress = doc["ip"].as<String>();
+      updatedAt.record();
     } else {
-      currentPublicIP = "Errore parsing JSON";
+      publicAddress = "Errore parsing JSON";
     }
-    doc.clear();
   } else {
-    currentPublicIP = "Errore connessione 80";
+    publicAddress = "Errore connessione 80";
   }
   request.end();
-  lastIPCheck = millis();
 }
 
-void updateDisplayIP() {
+void draw() {
   auto& display = M5StackChan.Display();
 
-  display.fillScreen(TFT_BLACK);
-
-  // BARRA DEL TITOLO IN ALTO
-  drawTitleBar(TFT_BLACK, "IP");
-
-  uint16_t COLOR_BOX = display.color565(140, 140, 140);
-  uint16_t COLOR_BORDER = display.color565(180, 180, 180);
-
-  display.fillRoundRect(0, hTitleBar, w, h - hTitleBar, 8, COLOR_BOX);
-  display.drawRoundRect(0, hTitleBar, w, h - hTitleBar, 8, COLOR_BORDER);
-
-  ledColor = COLOR_BOX;
+  if (!localAddress.length()) localAddress = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("N/D");
+  drawPanel("IP");
 
   display.setTextSize(2);
   display.setTextDatum(textdatum_t::top_center);  // Centrato orizzontalmente in alto per ogni riga
@@ -58,9 +54,9 @@ void updateDisplayIP() {
 
   // ---- RIGA 2: Valore IP pubblico ----
   display.setTextColor(TFT_BLACK);
-  display.drawString(currentPublicIP, centerX + 1, startY + stepY + 1);
+  display.drawString(publicAddress, centerX + 1, startY + stepY + 1);
   display.setTextColor(TFT_WHITE);
-  display.drawString(currentPublicIP, centerX, startY + stepY);
+  display.drawString(publicAddress, centerX, startY + stepY);
 
   // ---- RIGA 3: IP locale (Titolo) ----
   display.setTextColor(TFT_BLACK);
@@ -70,9 +66,12 @@ void updateDisplayIP() {
 
   // ---- RIGA 4: Valore IP locale ----
   display.setTextColor(TFT_BLACK);
-  display.drawString(currentLocalIP, centerX + 1, startY + (stepY * 3.5) + 1);
+  display.drawString(localAddress, centerX + 1, startY + (stepY * 3.5) + 1);
   display.setTextColor(TFT_WHITE);
-  display.drawString(currentLocalIP, centerX, startY + (stepY * 3.5));
+  display.drawString(localAddress, centerX, startY + (stepY * 3.5));
 
-  drawFooterBar("Ultimo aggiornamento: " + lastUpdate(STATE_IP));
+  drawFooterBar("Ultimo aggiornamento: " + updatedAt.text());
 }
+}  // namespace
+
+Screen ipScreen = {fetch, draw, nullptr};

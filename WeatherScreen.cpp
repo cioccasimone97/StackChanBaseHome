@@ -1,59 +1,74 @@
-void fetchMeteoData(int nTry) {
+#include "Screen.h"
+#include "Display.h"
+#include "AppNetwork.h"
+#include "config.h"
+#include <ArduinoJson.h>
+
+namespace {
+UpdateTime updatedAt;
+const float LATITUDE = SECRET_LATITUDE;
+const float LONGITUDE = SECRET_LONGITUDE;
+const String LOCATION_NAME = SECRET_LOCNAME;
+float hourlyTemperatures[24];
+float minTemperature = 0.0;
+float maxTemperature = 0.0;
+float currentTemperature = 0.0;
+String weatherDescription = "Caricamento...";
+String getWeatherDescription(int code);
+
+void fetch() {
   if (WiFi.status() != WL_CONNECTED) {
-    weatherDesc = "WiFi disconnesso";
-    lastMeteoCheck = millis();
+    weatherDescription = "WiFi disconnesso";
     return;
   }
 
-  const String requestUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + String(LATITUDE, 4) + "&longitude=" + String(LONGITUDE, 4) + "&current=temperature_2m,weather_code" + "&daily=temperature_2m_max,temperature_2m_min" + "&hourly=temperature_2m" + "&forecast_days=1" + "&timezone=auto";
+  const String requestUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + String(LATITUDE, 4)
+      + "&longitude=" + String(LONGITUDE, 4)
+      + "&current=temperature_2m,weather_code"
+        "&daily=temperature_2m_max,temperature_2m_min"
+        "&hourly=temperature_2m&forecast_days=1&timezone=auto";
   bool updated = false;
   logHeap("meteo prima");
 
   // Retry iterativo: la versione ricorsiva riutilizzava HTTPClient prima di http.end().
-  for (uint8_t attempt = nTry; attempt < nMaxHTTPRetry && !updated; attempt++) {
+  for (uint8_t attempt = 0; attempt < WEATHER_ATTEMPTS && !updated; attempt++) {
     HTTPClient http;
-    http.setConnectTimeout(5000);
-    http.setTimeout(8000);
-    // Open-Meteo può usare Transfer-Encoding: chunked; HTTP/1.0 fornisce uno stream JSON continuo.
-    http.useHTTP10(true);
+    configureHttp(http, 8000);
     if (!http.begin(requestUrl)) continue;
 
-    int httpResponseCode = http.GET();
-    if (httpResponseCode == HTTP_CODE_OK) {
-      doc.clear();
+    int responseCode = http.GET();
+    if (responseCode == HTTP_CODE_OK) {
+      JsonDocument doc;
       DeserializationError error = deserializeJson(doc, http.getStream());
       if (!error) {
-        currentTemp = doc["current"]["temperature_2m"];
-        int wcode = doc["current"]["weather_code"];
-        weatherDesc = getWeatherDescription(wcode);
+        currentTemperature = doc["current"]["temperature_2m"];
+        int weatherCode = doc["current"]["weather_code"];
+        weatherDescription = getWeatherDescription(weatherCode);
 
-        tempMax = doc["daily"]["temperature_2m_max"][0];
-        tempMin = doc["daily"]["temperature_2m_min"][0];
+        maxTemperature = doc["daily"]["temperature_2m_max"][0];
+        minTemperature = doc["daily"]["temperature_2m_min"][0];
 
         JsonArray hourlyArray = doc["hourly"]["temperature_2m"];
         int index = 0;
         for (JsonVariant v : hourlyArray) {
-          if (index < 24) hourlyTemps[index++] = v.as<float>();
+          if (index < 24) hourlyTemperatures[index++] = v.as<float>();
         }
         updated = true;
       } else {
-        weatherDesc = "Errore dati meteo";
+        weatherDescription = "Errore dati meteo";
         Serial.printf("Meteo JSON error: %s\n", error.c_str());
       }
     } else {
-      weatherDesc = "Errore HTTP";
-      Serial.printf("Meteo HTTP error: %d\n", httpResponseCode);
+      weatherDescription = "Errore HTTP";
+      Serial.printf("Meteo HTTP error: %d\n", responseCode);
     }
-    doc.clear();
     http.end();
   }
 
-  lastMeteoCheck = millis();
   logHeap("meteo dopo");
 
-  if (updated) recordUpdate(STATE_METEO);
+  if (updated) updatedAt.record();
 }
-
 
 String getWeatherDescription(int code) {
   switch (code) {
@@ -90,10 +105,8 @@ String getWeatherDescription(int code) {
   }
 }
 
-
 // Funzione avanzata per disegnare la schermata meteo con uno sfondo a composizione grafica
-void updateDisplayMeteo() {
-  Serial.println("updateDisplayMeteo");
+void draw() {
   auto& display = M5StackChan.Display();
 
   display.fillScreen(TFT_BLACK);
@@ -103,27 +116,27 @@ void updateDisplayMeteo() {
   uint16_t bottomColor = 0x1082;
   uint16_t headerColor = TFT_DARKGREY;
 
-  if (weatherDesc.indexOf("sereno") >= 0 || weatherDesc.indexOf("Sereno") >= 0) {
+  if (weatherDescription.indexOf("sereno") >= 0 || weatherDescription.indexOf("Sereno") >= 0) {
     // Sfondo cielo: gradiente da azzurro luminoso in alto a blu profondo in basso
     topColor = 0x039F;     // Azzurro cielo
     bottomColor = 0x0115;  // Blu notte/profondo
     headerColor = TFT_BLUE;
-  } else if (weatherDesc.indexOf("Pioggia") >= 0 || weatherDesc.indexOf("Pioviggine") >= 0 || weatherDesc.indexOf("Rovesci di pioggia") >= 0) {
+  } else if (weatherDescription.indexOf("Pioggia") >= 0 || weatherDescription.indexOf("Pioviggine") >= 0 || weatherDescription.indexOf("Rovesci di pioggia") >= 0) {
     // Sfondo pioggia: toni cupi metallici / grigio-blu con fasce
     topColor = 0x2964;     // Grigio-azzurro cupo
     bottomColor = 0x10A2;  // Blu tempestoso scuro
     headerColor = 0x2492;
-  } else if (weatherDesc.indexOf("Temporale") >= 0) {
+  } else if (weatherDescription.indexOf("Temporale") >= 0) {
     // Sfondo temporale: viola elettrico e cupo
     topColor = 0x4810;     // Viola scuro
     bottomColor = 0x1803;  // Nero/Viola profondo
     headerColor = 0x600C;
-  } else if (weatherDesc.indexOf("Nevicata") >= 0 || weatherDesc.indexOf("Neve") >= 0) {
+  } else if (weatherDescription.indexOf("Nevicata") >= 0 || weatherDescription.indexOf("Neve") >= 0) {
     // Sfondo neve: toni ghiaccio / argento
     topColor = 0xDEFB;     // Grigio-azzurro molto chiaro (ghiaccio)
     bottomColor = 0x7BEF;  // Grigio freddo
     headerColor = 0x5AEB;
-  } else if (weatherDesc.indexOf("Nuvoloso") >= 0 || weatherDesc.indexOf("Coperto") >= 0) {
+  } else if (weatherDescription.indexOf("Nuvoloso") >= 0 || weatherDescription.indexOf("Coperto") >= 0) {
     // Sfondo nuvoloso: grigi stratificati
     topColor = 0x528A;     // Grigio nuvola
     bottomColor = 0x2104;  // Grigio scuro
@@ -132,10 +145,9 @@ void updateDisplayMeteo() {
 
   ledColor = topColor;
 
-
   // Disegno di un gradiente a bande orizzontali fluide (ottimizzato per microcontroller)
   int steps = 25;
-  int stripHeight = h / steps;
+  int stripHeight = screenHeight / steps;
   for (int i = 0; i < steps; i++) {
     // Calcoliamo il colore intermedio (interpolazione lineare grossolana)
     uint16_t r = (((topColor >> 11) * (steps - i) + (bottomColor >> 11) * i) / steps);
@@ -143,19 +155,19 @@ void updateDisplayMeteo() {
     uint16_t b = (((topColor & 0x1F) * (steps - i) + (bottomColor & 0x1F) * i) / steps);
     uint16_t blendedColor = (r << 11) | (g << 5) | b;
 
-    display.fillRect(0, i * stripHeight, w, stripHeight + 1, blendedColor);
+    display.fillRect(0, i * stripHeight, screenWidth, stripHeight + 1, blendedColor);
   }
 
   // 2. ELEMENTI GRAFICI AGGIUNTIVI (Composizione visiva a tema)
-  if (weatherDesc.indexOf("sereno") >= 0 || weatherDesc.indexOf("Sereno") >= 0) {
+  if (weatherDescription.indexOf("sereno") >= 0 || weatherDescription.indexOf("Sereno") >= 0) {
     // Disegna un cerchio stilizzato "Sole" stilizzato sullo sfondo in alto a destra
-    display.fillCircle(w - 30, 70, 22, 0xFFE0);  // Giallo sole
-    display.fillCircle(w - 30, 70, 16, 0xFEA0);  // Interno più acceso
-  } else if (weatherDesc.indexOf("Pioggia") >= 0) {
+    display.fillCircle(screenWidth - 30, 70, 22, 0xFFE0);  // Giallo sole
+    display.fillCircle(screenWidth - 30, 70, 16, 0xFEA0);  // Interno più acceso
+  } else if (weatherDescription.indexOf("Pioggia") >= 0) {
     // Aggiungiamo delle "linee di pioggia" diagonali decorative sullo sfondo
     display.setTextColor(0xAD55, topColor);
     display.setTextSize(1);
-    for (int x = 20; x < w; x += 40) {
+    for (int x = 20; x < screenWidth; x += 40) {
       display.drawString("/ / /", x, 50);
       display.drawString("/ / /", x + 15, 120);
     }
@@ -167,12 +179,12 @@ void updateDisplayMeteo() {
   //3.5 Località
   display.setTextSize(3);
   display.setTextColor(TFT_BLACK);
-  display.drawString(locName, centerX + 2, (bodyCenterY - 75) + 2);
+  display.drawString(LOCATION_NAME, centerX + 2, (bodyCenterY - 75) + 2);
   display.setTextColor(TFT_WHITE);
-  display.drawString(locName, centerX, bodyCenterY - 75);
+  display.drawString(LOCATION_NAME, centerX, bodyCenterY - 75);
 
   // 4. BOX CENTRALE DATI (Temperatura con effetto ombra per leggibilità)
-  String tempStr = String(currentTemp, 1) + " C";
+  String tempStr = String(currentTemperature, 1) + " C";
 
   // Ombra della temperatura
   display.setTextSize(3);
@@ -185,7 +197,7 @@ void updateDisplayMeteo() {
   // 5. DESCRIZIONE TESTUALE IN BASSO
   display.setTextSize(2);
   display.setTextColor(TFT_YELLOW);
-  display.drawString(weatherDesc, centerX, bodyCenterY + 10);
+  display.drawString(weatherDescription, centerX, bodyCenterY + 10);
 
   // 6. DISEGNO DEL GRAFICO ORARIO NELLA PARTE BASSA
   int graphX = 20;
@@ -198,18 +210,18 @@ void updateDisplayMeteo() {
   display.drawRect(graphX - 5, graphY - 5, graphW + 10, graphH + 15, TFT_DARKGREY);
 
   // Trova min, max e i rispettivi indici (ore) nelle 24 ore
-  float minH = hourlyTemps[0];
-  float maxH = hourlyTemps[0];
+  float minH = hourlyTemperatures[0];
+  float maxH = hourlyTemperatures[0];
   int minIndex = 0;
   int maxIndex = 0;
 
   for (int i = 1; i < 24; i++) {
-    if (hourlyTemps[i] < minH) {
-      minH = hourlyTemps[i];
+    if (hourlyTemperatures[i] < minH) {
+      minH = hourlyTemperatures[i];
       minIndex = i;
     }
-    if (hourlyTemps[i] > maxH) {
-      maxH = hourlyTemps[i];
+    if (hourlyTemperatures[i] > maxH) {
+      maxH = hourlyTemperatures[i];
       maxIndex = i;
     }
   }
@@ -220,7 +232,7 @@ void updateDisplayMeteo() {
 
   for (int i = 0; i < 24; i++) {
     int x = graphX + (i * stepX);
-    int hBar = map((int)(hourlyTemps[i] * 10), (int)(minH * 10), (int)(maxH * 10), 5, graphH - 5);
+    int hBar = map((int)(hourlyTemperatures[i] * 10), (int)(minH * 10), (int)(maxH * 10), 5, graphH - 5);
     int y = graphY + graphH - hBar;
 
     // Disegna la mini barretta verticale
@@ -251,12 +263,12 @@ void updateDisplayMeteo() {
       display.setTextSize(1);
       display.setTextColor(TFT_RED);
       display.setTextDatum(textdatum_t::bottom_center);
-      display.drawString(String(hourlyTemps[i], 1), x, y - 5);
+      display.drawString(String(hourlyTemperatures[i], 1), x, y - 5);
     } else if (i == minIndex) {
       display.setTextSize(1);
       display.setTextColor(TFT_BLUE);
       display.setTextDatum(textdatum_t::top_center);
-      display.drawString(String(hourlyTemps[i], 1), x, y + 5);
+      display.drawString(String(hourlyTemperatures[i], 1), x, y + 5);
     }
 
     prevX = x;
@@ -272,5 +284,8 @@ void updateDisplayMeteo() {
     }
   }
 
-  drawFooterBar("Ultimo aggiornamento: " + lastUpdate(STATE_METEO));
+  drawFooterBar("Ultimo aggiornamento: " + updatedAt.text());
 }
+}  // namespace
+
+Screen weatherScreen = {fetch, draw, nullptr};
