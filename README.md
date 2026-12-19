@@ -36,6 +36,27 @@ arduino-cli compile --fqbn m5stack:esp32:m5stack_cores3 .
 
 Per aggiungere una schermata, definisci un oggetto `Screen` nel suo modulo, dichiaralo in `Screen.h` e inseriscilo in `screens` nello sketch. Usa `nullptr` come terzo campo se la schermata non ha pagine da sfogliare.
 
+## Traduzioni con MyMemory
+
+La Sfera magica invia a [MyMemory](https://mymemory.translated.net/doc/spec.php) la risposta inglese di Eight Ball. Se il servizio non risponde o il testo non entra nella schermata, usa la traduzione locale delle risposte note.
+
+Per tradurre da altre schermate, includi `MyMemory.h` e chiama la funzione durante il recupero dei dati. Conserva il risultato per il disegno.
+
+```cpp
+#include "MyMemory.h"
+
+String titolo;
+
+void aggiornaTitolo(const String& originale) {
+  titolo = translateText(originale, "en", "it");
+  if (!titolo.length()) titolo = originale;
+}
+```
+
+Gli argomenti sono testo UTF-8 (massimo 500 byte), lingua di origine e lingua di destinazione. La funzione restituisce una stringa vuota in caso di errore. A parità di lingua restituisce il testo originale senza contattare il servizio.
+
+La richiesta è sincrona e può richiedere alcuni secondi. Evita di chiamarla a ogni fotogramma. Il servizio esterno riceve il testo, quindi evita dati riservati. Non serve una chiave per l'uso anonimo. Per verificare il certificato HTTPS il dispositivo usa l'ora di sistema e la radice Amazon Root CA 1 in `MyMemoryCA.h`.
+
 ## Verifica su dispositivo
 
 1. Avvia con Wi-Fi attivo e verifica che appaiano meteo e ora locale.

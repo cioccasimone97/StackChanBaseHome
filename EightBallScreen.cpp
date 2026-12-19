@@ -1,17 +1,17 @@
 #include "Screen.h"
 #include "Display.h"
 #include "AppNetwork.h"
+#include "MyMemory.h"
 #include "config.h"
 #include <ArduinoJson.h>
 #include <WiFiClientSecure.h>
-#include <strings.h>
 #include <math.h>
 
 namespace {
 UpdateTime updatedAt;
 enum class Phase { Ready, Shaking, Result };
 Phase phase = Phase::Ready;
-const char* message = nullptr;
+String message;
 unsigned long startedMs, lastFrameMs;
 constexpr unsigned long FRAME_MS = 33;
 int previousX, previousY;
@@ -65,7 +65,8 @@ void draw() {
   display.setTextSize(2);
   display.setTextColor(TFT_YELLOW);
   const char* text = phase == Phase::Ready ? "Pensa a una domanda" :
-                     phase == Phase::Shaking ? "La sfera si agita..." : message;
+                     phase == Phase::Shaking ? "La sfera si agita..." : message.c_str();
+  if (display.textWidth(text) > screenWidth - 12) display.setTextSize(1);
   display.drawString(text, centerX, bodyCenterY + 36);
   if (phase == Phase::Ready) drawFooterBar("Tocca per chiedere");
   else if (phase == Phase::Shaking) drawFooterBar("Attendi...");
@@ -104,13 +105,8 @@ bool tick(bool tapped) {
   return false;
 }
 
-void fetch() {
-  phase = Phase::Result;
-  if (WiFi.status() != WL_CONNECTED) {
-    message = "WiFi disconnesso.";
-    return;
-  }
-
+String fetchReading() {
+  String reading;
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient request;
@@ -128,17 +124,39 @@ void fetch() {
     JsonDocument doc;
     if (received < sizeof(body) && (size < 0 || received == length) &&
         !deserializeJson(doc, body, received)) {
-      const char* reading = doc["reading"] | "";
-      for (const auto& answer : answers) {
-        if (strcasecmp(reading, answer.english) == 0) {
-          message = answer.italian;
-          updatedAt.record();
-          break;
-        }
-      }
+      reading = doc["reading"] | "";
+      reading.trim();
     }
   }
   request.end();
+  return reading;
+}
+
+void fetch() {
+  phase = Phase::Result;
+  if (WiFi.status() != WL_CONNECTED) {
+    message = "WiFi disconnesso.";
+    return;
+  }
+  // Chiude la prima sessione TLS prima di aprire quella di MyMemory.
+  String reading = fetchReading();
+  if (!reading.length()) return;
+  String translated = translateText(reading, "en", "it");
+  if (translated.length() && translated.length() <= 50 &&
+      translated.indexOf('\n') < 0 && translated.indexOf('\r') < 0) {
+    message = translated;
+  } else {
+    message = "Traduzione non riuscita";
+    for (const auto& answer : answers) {
+      if (reading.equalsIgnoreCase(answer.english)) {
+        message = answer.italian;
+        updatedAt.record();
+        return;
+      }
+    }
+    return;
+  }
+  updatedAt.record();
 }
 }  // namespace
 
