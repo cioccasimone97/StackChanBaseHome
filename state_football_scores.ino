@@ -5,27 +5,22 @@ void buildFootballPages() {
   int pageIdx = 0;
   footballPages[pageIdx].rowCount = 0;
 
-  String currentComp = "";
-
   for (int i = 0; i < matchCount; i++) {
-    bool needsHeader = (matches[i].competition != currentComp);
+    bool needsHeader = i == 0 || matches[i].competition != matches[i - 1].competition;
     int rowsNeeded = needsHeader ? 2 : 1;  // Serve 1 riga per header + 1 riga per partita, oppure solo 1 riga partita
 
     // Se non c'è spazio sufficiente in questa pagina, passa alla successiva
     if (footballPages[pageIdx].rowCount + rowsNeeded > MAX_ROWS_PER_PAGE) {
+      if (pageIdx + 1 >= MAX_PAGES) break;
       pageIdx++;
-      if (pageIdx >= MAX_PAGES) break;
+      needsHeader = true;
       footballPages[pageIdx].rowCount = 0;
     }
 
     // Aggiungi Header se necessario
     if (needsHeader) {
-      currentComp = matches[i].competition;
-      int r = footballPages[pageIdx].rowCount;
-      footballPages[pageIdx].rows[r].isHeader = true;
-      footballPages[pageIdx].rows[r].compName = currentComp;
-      footballPages[pageIdx].rows[r].matchIndex = -1;
-      footballPages[pageIdx].rowCount++;
+      Page& page = footballPages[pageIdx];
+      page.rows[page.rowCount++] = {true, static_cast<uint8_t>(i)};
     }
 
     // Aggiungi Partita
@@ -59,10 +54,11 @@ void fetchFootballData(int nTry) {
 
   WiFiClientSecure client;
   client.setInsecure();
+  HTTPClient http;
 
   String requestUrl = "https://api.football-data.org/v4/matches";
   struct tm timeinfo;
-  if (!getLocalTime(&timeinfo)) {
+  if (!getLocalTime(&timeinfo, 0)) {
     footballStatusMsg = "Ora non sincronizzata";
     lastFootballCheck = millis();
     return;
@@ -147,12 +143,7 @@ void fetchFootballData(int nTry) {
 
         footballStatusMsg = "Partite aggiornate";
 
-        struct tm timeinfo;
-        if (getLocalTime(&timeinfo)) {
-          char timeBuffer[25];
-          strftime(timeBuffer, sizeof(timeBuffer), "%d/%m/%Y %H:%M:%S", &timeinfo);
-          lastUpdDateTime = String(timeBuffer);
-        }
+        recordUpdate(STATE_FOOTBALL_SCORES);
       } else {
         footballStatusMsg = "Errore JSON";
         Serial.printf("Football JSON error: %s, heap libero: %u\n", error.c_str(), ESP.getFreeHeap());
@@ -162,6 +153,8 @@ void fetchFootballData(int nTry) {
       footballStatusMsg = "Errore HTTP " + String(httpResponseCode);
       Serial.printf("Football HTTP error: %d\n", httpResponseCode);
     }
+    doc.clear();
+    footballFilter.clear();
     http.end();
   } else {
     footballStatusMsg = "Errore Connessione";
@@ -177,14 +170,14 @@ void updateDisplayMatches() {
   display.fillScreen(TFT_BLACK);
 
   drawTitleBar(TFT_DARKGREEN, "PARTITE DI OGGI");
-  for (int i = 0; i < nLedNumber; i++) colorList[i] = TFT_DARKGREEN;
+  ledColor = TFT_DARKGREEN;
 
   if (matchCount == 0 || totalFootballPages == 0) {
     display.setTextSize(2);
     display.setTextColor(TFT_YELLOW);
     display.setTextDatum(textdatum_t::middle_center);
     display.drawString(footballStatusMsg, centerX, 120);
-    drawFooterBar("Ultimo agg: " + lastUpdDateTime);
+    drawFooterBar("Ultimo agg: " + lastUpdate(STATE_FOOTBALL_SCORES));
     return;
   }
 
@@ -193,7 +186,7 @@ void updateDisplayMatches() {
     currentFootballPage = 0;
   }
 
-  int startY = 32;
+  int startY = hTitleBar;
   int rowHeight = 20;
   int currentY = startY;
 
@@ -209,7 +202,7 @@ void updateDisplayMatches() {
       display.setTextSize(1);
       display.setTextColor(TFT_YELLOW);
       display.setTextDatum(textdatum_t::middle_center);
-      display.drawString("-- " + row.compName + " --", centerX, currentY + (rowHeight / 2));
+      display.drawString("-- " + matches[row.matchIndex].competition + " --", centerX, currentY + (rowHeight / 2));
     } else {
       // Riga Partita (sfondo alternato)
       if (r % 2 == 0) {
@@ -252,5 +245,5 @@ void updateDisplayMatches() {
     currentY += rowHeight;
   }
 
-  drawFooterBar("Pag " + String(currentFootballPage + 1) + "/" + String(totalFootballPages) + " - " + lastUpdDateTime);
+  drawFooterBar("Pag " + String(currentFootballPage + 1) + "/" + String(totalFootballPages) + " - " + lastUpdate(STATE_FOOTBALL_SCORES));
 }

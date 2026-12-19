@@ -2,7 +2,7 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <M5StackChan.h>
-#include <config.h>
+#include "config.h"
 #include <Arduino.h>
 #include <algorithm>
 #include <WiFiClientSecure.h>
@@ -57,11 +57,7 @@ void setup() {
   if (WiFi.status() == WL_CONNECTED) {
     updateDisplay("Sincronizzazione ora...");
     struct tm timeinfo;
-    int retry = 0;
-    while (!getLocalTime(&timeinfo) && retry < 30) {
-      delay(500);
-      retry++;
-    }
+    getLocalTime(&timeinfo, 1500);  // SNTP prosegue in background.
   }
 
   currentState = STATE_METEO;
@@ -94,6 +90,7 @@ void loop() {
   }
 
   runCurrentState();
+  delay(5);  // Lascia tempo agli altri task tra due letture del touch.
 }
 
 
@@ -118,7 +115,6 @@ void handleContentNavigation(bool forward) {
 
 void handleTouchTransition() {
   currentState = static_cast<State>((currentState + 1) % STATE_MAX);
-  blankAllDevice();
   showCurrentStateInfo();
 }
 
@@ -148,7 +144,6 @@ void runCurrentState() {
         fetchMeteoData(0);
         updateDisplayMeteo();
       }
-      drawLedColor(100, 50);
       break;
     case STATE_NEWS:
       {
@@ -156,7 +151,6 @@ void runCurrentState() {
           fetchNewsData();
           updateDisplayNews();
         }
-        drawLedColor(100, 50);
         break;
       }
     case STATE_FOOTBALL_SCORES:
@@ -165,7 +159,6 @@ void runCurrentState() {
           fetchFootballData(0);
           updateDisplayMatches();
         }
-        drawLedColor(100, 50);
         break;
       }
     case STATE_IP:
@@ -173,13 +166,14 @@ void runCurrentState() {
         fetchPublicIP();
         updateDisplayIP();
       }
-      drawLedColor(100, 50);
       break;
   }
 
   if (M5.BtnPWR.wasClicked()) {
     bLedOn = !bLedOn;
   }
+
+  drawLedColor(50);
 
   if (millis() - lastBatteryCheck > batteryInterval || lastBatteryCheck == 0) {
     // Stack-chan misura la batteria tramite il proprio INA226; M5.Power non è il driver corretto.
@@ -234,16 +228,23 @@ void updateDisplay(const char* text) {
 }
 
 
-void blankAllDevice() {
-  M5.Display.startWrite();
-  M5.Display.clear(TFT_BLACK);
-  M5.Display.endWrite();
+void recordUpdate(State state) {
+  struct tm local;
+  if (getLocalTime(&local, 0)) {
+    strftime(updateTimes[state], sizeof(updateTimes[state]), "%d/%m/%Y %H:%M:%S", &local);
+  } else {
+    updateTimes[state][0] = 0;
+  }
+}
 
-  for (int i = 0; i < nLedNumber; i++) colorList[i] = TFT_BLACK;
+
+String lastUpdate(State state) {
+  return updateTimes[state][0] ? updateTimes[state] : "--/--/---- --:--:--";
 }
 
 
 void drawTitleBar(uint16_t color, const String& text) {
+  lastBatteryCheck = 0;  // La barra copre anche la batteria.
   auto& display = M5StackChan.Display();
   display.fillRect(0, 0, w, hTitleBar, color);
   display.drawFastHLine(0, hTitleBar, w, TFT_BLACK);  // Bordo inferiore della barra
@@ -268,36 +269,21 @@ void drawFooterBar(const String& text) {
 }
 
 
-void drawLedColor(unsigned long intervalMs, uint8_t brightness) {
-  if (!bLedOn) {
-    for (int led = 0; led < nLedNumber; led++) {
-      M5StackChan.setRgbColor(led, 0, 0, 0);
-    }
-    M5StackChan.refreshRgb();
-    return;
+void drawLedColor(uint8_t brightness) {
+  static int32_t previousColor = -1;
+  static uint8_t previousBrightness = 0;
+  const uint16_t color = bLedOn ? ledColor : TFT_BLACK;
+  if (color == previousColor && brightness == previousBrightness) return;
+
+  const uint8_t r = (((color & 0xF800) >> 8) * brightness) / 255;
+  const uint8_t g = (((color & 0x07E0) >> 3) * brightness) / 255;
+  const uint8_t b = (((color & 0x001F) << 3) * brightness) / 255;
+  for (int led = 0; led < nLedNumber; led++) {
+    M5StackChan.setRgbColor(led, r, g, b);
   }
-
-  unsigned long currentMillis = millis();
-
-  // Controlla se è passato il tempo necessario
-  if (currentMillis - lastLedCheck >= intervalMs) {
-    lastLedCheck = currentMillis;  // Aggiorna il timer
-
-    // Prende il colore attuale dalla lista
-    uint16_t color = colorList[currentLedIndex];
-
-    // Estrae i componenti R, G, B dal formato RGB565 e applica la luminosità (0 - 255)
-    uint8_t r = (((color & 0xF800) >> 8) * brightness) / 255;
-    uint8_t g = (((color & 0x07E0) >> 3) * brightness) / 255;
-    uint8_t b = (((color & 0x001F) << 3) * brightness) / 255;
-
-    for (int led = 0; led < nLedNumber; led++) {
-      M5StackChan.setRgbColor(led, r, g, b);
-    }
-    M5StackChan.refreshRgb();
-
-    currentLedIndex = (currentLedIndex + 1) % nLedNumber;
-  }
+  M5StackChan.refreshRgb();
+  previousColor = color;
+  previousBrightness = brightness;
 }
 
 

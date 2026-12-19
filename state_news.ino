@@ -7,13 +7,11 @@ void fetchNewsData() {
   }
 
   logHeap("news prima");
+  HTTPClient http;
   http.setConnectTimeout(5000);
   http.setTimeout(8000);
   http.useHTTP10(true);
-  http.begin("https://www.ansa.it/sito/ansait_rss.xml");
-  int httpResponseCode = http.GET();
-
-  if (httpResponseCode > 0) {
+  if (http.begin("https://www.ansa.it/sito/ansait_rss.xml") && http.GET() == HTTP_CODE_OK) {
     int count = 0;
     bool inItem = false;
     bool inTag = false;
@@ -63,6 +61,7 @@ void fetchNewsData() {
         }
       } else if (inTag) {
         if (tag.length() < 31) tag += character;
+        if (collectingTitle && tag == "![CDATA[") inTag = false;
       } else if (collectingTitle && title.length() < 200) {
         title += character;
       }
@@ -96,8 +95,7 @@ void updateDisplayNews() {
   display.fillRoundRect(0, hTitleBar, w, h - hTitleBar, 8, COLOR_BOX);
   display.drawRoundRect(0, hTitleBar, w, h - hTitleBar, 8, COLOR_BORDER);
 
-  // Carico i colori nell'array
-  for (int i = 0; i < nLedNumber; i++) colorList[i] = COLOR_BOX;
+  ledColor = COLOR_BOX;
 
   // Parametri di rendering del testo all'interno del box
   display.setTextSize(2);
@@ -113,7 +111,7 @@ void updateDisplayNews() {
   if (newsCount <= 0) newsCount = 1;
   if (currentNewsIndex >= newsCount) currentNewsIndex = 0;
 
-  String newsText = newsHeadlines[currentNewsIndex];
+  const String& newsText = newsHeadlines[currentNewsIndex];
   String currentLine = "";
 
   // Analizziamo il testo parola per parola per fare il wrap corretto

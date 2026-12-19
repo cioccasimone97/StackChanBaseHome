@@ -11,6 +11,7 @@ void fetchMeteoData(int nTry) {
 
   // Retry iterativo: la versione ricorsiva riutilizzava HTTPClient prima di http.end().
   for (uint8_t attempt = nTry; attempt < nMaxHTTPRetry && !updated; attempt++) {
+    HTTPClient http;
     http.setConnectTimeout(5000);
     http.setTimeout(8000);
     // Open-Meteo può usare Transfer-Encoding: chunked; HTTP/1.0 fornisce uno stream JSON continuo.
@@ -18,7 +19,7 @@ void fetchMeteoData(int nTry) {
     if (!http.begin(requestUrl)) continue;
 
     int httpResponseCode = http.GET();
-    if (httpResponseCode > 0) {
+    if (httpResponseCode == HTTP_CODE_OK) {
       doc.clear();
       DeserializationError error = deserializeJson(doc, http.getStream());
       if (!error) {
@@ -43,19 +44,14 @@ void fetchMeteoData(int nTry) {
       weatherDesc = "Errore HTTP";
       Serial.printf("Meteo HTTP error: %d\n", httpResponseCode);
     }
+    doc.clear();
     http.end();
   }
 
   lastMeteoCheck = millis();
   logHeap("meteo dopo");
 
-  struct tm timeinfo;
-  if (getLocalTime(&timeinfo)) {
-    char timeBuffer[25];
-    // Formatta la data e l'ora esattamente come richiesto: DD/MM/YYYY HH:MM:SS
-    strftime(timeBuffer, sizeof(timeBuffer), "%d/%m/%Y %H:%M:%S", &timeinfo);
-    lastUpdDateTime = String(timeBuffer);
-  }
+  if (updated) recordUpdate(STATE_METEO);
 }
 
 
@@ -134,8 +130,7 @@ void updateDisplayMeteo() {
     headerColor = 0x39C4;
   }
 
-  // Carico i colori nell'array
-  for (int i = 0; i < nLedNumber; i++) colorList[i] = topColor;
+  ledColor = topColor;
 
 
   // Disegno di un gradiente a bande orizzontali fluide (ottimizzato per microcontroller)
@@ -277,13 +272,5 @@ void updateDisplayMeteo() {
     }
   }
 
-  // 99. ULTIMO AGGIONRAMENTO
-  // display.setTextSize(1);
-  // display.setTextColor(TFT_BLACK);
-  // display.drawString("Ultimo aggiornamento: " + lastUpdDateTime, centerX + 2, (h - 10) + 2);
-  // display.setTextSize(1);
-  // display.setTextColor(TFT_WHITE);
-  // display.drawString("Ultimo aggiornamento: " + lastUpdDateTime, centerX, h - 10);
-
-  drawFooterBar("Ultimo aggiornamento: " + lastUpdDateTime);
+  drawFooterBar("Ultimo aggiornamento: " + lastUpdate(STATE_METEO));
 }

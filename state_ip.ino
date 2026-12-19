@@ -7,67 +7,25 @@ void fetchPublicIP() {
   }
   currentLocalIP = WiFi.localIP().toString();
 
-  // Usiamo il client standard in chiaro sulla porta 80 (niente Secure, niente crash)
   WiFiClient client;
-  // Timeout di sicurezza per non bloccare il codice se il server non risponde
-  client.setTimeout(1000);
-
-  if (client.connect("api.ipify.org", 80)) {
-    Serial.println("Connesso a ipify (porta 80)");
-
-    // Inviamo la richiesta HTTP in chiaro
-    client.println("GET /?format=json HTTP/1.1");
-    client.println("Host: api.ipify.org");
-    client.println("Connection: close");
-    client.println();  // Riga vuota obbligatoria per chiudere gli headers
-
-    // Leggiamo la risposta del server
-    String payload;
-    payload.reserve(64);
-    bool headersEnded = false;
-    const unsigned long responseTimeout = 5000;
-    const unsigned long responseStart = millis();
-
-    while ((client.connected() || client.available()) && millis() - responseStart < responseTimeout) {
-      if (!client.available()) {
-        delay(1);  // Cede la CPU a WiFi/FreeRTOS senza introdurre un blocco prolungato.
-        continue;
-      }
-      String line = client.readStringUntil('\n');
-      // Quando troviamo una riga vuota "\r", finiscono gli header HTTP e inizia il corpo (il JSON)
-      if (line == "\r") {
-        headersEnded = true;
-        continue;
-      }
-      if (headersEnded) {
-        payload += line + "\n";
-      }
-    }
-    client.stop();
-
-    // Parsing del JSON ricevuto
-    doc.clear();
-    DeserializationError error = deserializeJson(doc, payload);
-
-    if (!error) {
+  HTTPClient request;
+  request.setConnectTimeout(5000);
+  request.setTimeout(5000);
+  request.useHTTP10(true);
+  if (request.begin(client, "http://api.ipify.org/?format=json") && request.GET() == HTTP_CODE_OK) {
+    DeserializationError error = deserializeJson(doc, request.getStream());
+    if (!error && doc["ip"].is<const char*>()) {
       currentPublicIP = doc["ip"].as<String>();
+      recordUpdate(STATE_IP);
     } else {
       currentPublicIP = "Errore parsing JSON";
     }
-
+    doc.clear();
   } else {
     currentPublicIP = "Errore connessione 80";
   }
-
+  request.end();
   lastIPCheck = millis();
-
-  // Aggiornamento ora
-  struct tm timeinfo;
-  if (getLocalTime(&timeinfo)) {
-    char timeBuffer[25];
-    strftime(timeBuffer, sizeof(timeBuffer), "%d/%m/%Y %H:%M:%S", &timeinfo);
-    lastUpdDateTime = String(timeBuffer);
-  }
 }
 
 void updateDisplayIP() {
@@ -84,8 +42,7 @@ void updateDisplayIP() {
   display.fillRoundRect(0, hTitleBar, w, h - hTitleBar, 8, COLOR_BOX);
   display.drawRoundRect(0, hTitleBar, w, h - hTitleBar, 8, COLOR_BORDER);
 
-  // Carico i colori nell'array
-  for (int i = 0; i < nLedNumber; i++) colorList[i] = COLOR_BOX;
+  ledColor = COLOR_BOX;
 
   display.setTextSize(2);
   display.setTextDatum(textdatum_t::top_center);  // Centrato orizzontalmente in alto per ogni riga
@@ -117,5 +74,5 @@ void updateDisplayIP() {
   display.setTextColor(TFT_WHITE);
   display.drawString(currentLocalIP, centerX, startY + (stepY * 3.5));
 
-  drawFooterBar("Ultimo aggiornamento: " + lastUpdDateTime);
+  drawFooterBar("Ultimo aggiornamento: " + lastUpdate(STATE_IP));
 }

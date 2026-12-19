@@ -1,4 +1,4 @@
-#include <secrets.h>
+#include "secrets.h"
 
 #define TFT_DARKGREEN 0x03E0
 
@@ -23,7 +23,6 @@ const unsigned long meteoInterval = 1UL * 60UL * 1000UL;  // Aggiorna ogni 1 min
 
 
 // --- WEB CONFIG ---
-HTTPClient http;
 JsonDocument doc;
 // Riutilizzato per limitare il JSON calcio ai soli campi mostrati a video.
 JsonDocument footballFilter;
@@ -42,7 +41,7 @@ State currentState;
 
 
 // --- GENERIC VARIABLE ---
-String lastUpdDateTime = "--/--/---- --:--:--";
+char updateTimes[STATE_MAX][20] = {};
 int centerX;
 int centerY;
 int bodyCenterY;
@@ -51,11 +50,8 @@ int h;
 int hTitleBar = 35;
 int hBody;
 const int nLedNumber = 12;
-int currentLedIndex = 0;
-unsigned long lastLedCheck = 0;
 unsigned long lastBatteryCheck = 0;
-// Buffer fisso: evita riallocazioni nel loop degli stati.
-uint16_t colorList[nLedNumber] = {};
+uint16_t ledColor = TFT_BLACK;
 bool bLedOn = true;
 int wBattery = 38;                                   // Larghezza del corpo della batteria
 int hBattery = 16;                                   // Altezza del corpo della batteria
@@ -97,9 +93,7 @@ struct MatchItem {
 MatchItem matches[MAX_MATCHES];
 struct DisplayRow {
   bool isHeader;
-  String compName;
-  // La partita resta nell'array matches: copiarla qui duplicherebbe molte String.
-  int matchIndex;
+  uint8_t matchIndex;  // Anche le intestazioni fanno riferimento alla partita.
 };
 struct Page {
   DisplayRow rows[MAX_ROWS_PER_PAGE];
